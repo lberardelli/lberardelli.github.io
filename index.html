@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <header>
+    <div class="header-inner">
+      <h1>Lawrence Berardelli</h1>
+      <p class="tagline">Software developer with a particular interest in parsing and implementing data format specifications — taking structured binary or text data and making it interactive and human-accessible.</p>
+      <nav class="links">
+        <a href="mailto:lawrence.berardelli@gmail.com">Email</a>
+        <a href="https://github.com/lberardelli" target="_blank">GitHub</a>
+        <a href="https://www.linkedin.com/in/lawrence-berardelli-054943a1/" target="_blank">LinkedIn</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+
+    <section class="demos-intro">
+      <h2>Polydeukes</h2>
+      <p>A C++/OpenGL graphics framework built from the ground up — a platform for exploring systems programming, computational geometry, and GPU rendering. The modules below are all built on top of the same core framework.</p>
+      <a class="github-link" href="https://github.com/lberardelli" target="_blank">View on GitHub →</a>
+    </section>
+
+    <section class="demo" id="ttf">
+      <div class="demo-video">
+        <div class="video-placeholder">
+          <span>TTF Renderer — video coming soon</span>
+        </div>
+      </div>
+      <div class="demo-text">
+        <h3>TrueType Font Renderer</h3>
+        <p>A hand-written TrueType font binary parser with no external dependencies. Supports simple and compound glyphs, full table parsing (glyf, loca, hmtx, cmap), and matrix-based component composition.</p>
+        <p>Glyphs are rendered via a signed distance field (SDF) pipeline: per-glyph 64×64 distance fields computed via winding-number tests, uploaded as float textures, and anti-aliased in GLSL — giving resolution-independent text with no libraries.</p>
+      </div>
+    </section>
+
+    <section class="demo alt" id="gameboy">
+      <div class="demo-video">
+        <div class="video-placeholder">
+          <span>Game Boy Tile Editor — video coming soon</span>
+        </div>
+      </div>
+      <div class="demo-text">
+        <h3>Game Boy Tile Data Editor</h3>
+        <p>An interactive 8×8 pixel grid editor built on top of the Polydeukes framework. Clicks cycle through the 4 DMG palette shades, with the raw tile bytes displayed live via the custom TTF renderer.</p>
+        <p>A direct application of the framework's ray-cast click system and font renderer — a non-trivial, spec-accurate tool assembled from reusable primitives.</p>
+      </div>
+    </section>
+
+    <section class="demo" id="spline">
+      <div class="demo-video">
+        <div class="video-placeholder">
+          <span>Spline Editor — video coming soon</span>
+        </div>
+      </div>
+      <div class="demo-text">
+        <h3>Bézier Spline Editor</h3>
+        <p>A real-time Bézier curve and surface editor using OpenGL tessellation shaders. Control points are draggable — drag callbacks feed updated coordinates directly to the GPU shader, keeping the spline live at all times.</p>
+        <p>The same spline infrastructure underpins the TTF renderer, where glyph outlines are represented as quadratic Bézier curves parsed directly from the font file.</p>
+      </div>
+    </section>
+
+    <section class="demo alt" id="particles">
+      <div class="demo-video">
+        <div class="video-placeholder">
+          <span>Particle System — video coming soon</span>
+        </div>
+      </div>
+      <div class="demo-text">
+        <h3>Particle System</h3>
+        <p>A CPU-based physics engine with pluggable force callbacks. Built-in forces include gravity, spring (Hooke's law), and velocity-dependent drag. Integration uses velocity Verlet with per-particle AABB collision detection.</p>
+      </div>
+    </section>
+
+    <section class="demo" id="chip8">
+      <div class="demo-video">
+        <div class="video-placeholder">
+          <span>Chip-8 Interpreter — video coming soon</span>
+        </div>
+      </div>
+      <div class="demo-text">
+        <h3>Chip-8 Interpreter</h3>
+        <p>A complete Chip-8 emulator rendered through the Polydeukes framework. An exercise in implementing a well-specified virtual machine and feeding its display output into a custom OpenGL renderer.</p>
+      </div>
+    </section>
+
+    <section class="demo alt" id="bvh">
+      <div class="demo-video">
+        <div class="video-placeholder">
+          <span>BVH Motion Capture — video coming soon</span>
+        </div>
+      </div>
+      <div class="demo-text">
+        <h3>BVH Motion Capture Interpreter</h3>
+        <p>A parser and playback system for the BVH (Biovision Hierarchy) motion capture format. Parses joint hierarchies and per-frame Euler angle data, reconstructing skeletal animation at runtime with support for all six Euler angle orderings.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>Lawrence Berardelli · Montreal, QC · <a href="mailto:lawrence.berardelli@gmail.com">lawrence.berardelli@gmail.com</a></p>
+  </footer>
+
+  <script src="background.js"></script>
+</body>
+</html>
