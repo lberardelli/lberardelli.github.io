@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TrueType Font Renderer — Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <style>
+    body { overflow: hidden; }
+
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    .detail-left > * { position: relative; z-index: 1; }
+
+    .detail-left {
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding: 2rem;
+      overflow-y: auto;
+      border-right: 1px solid #2a2a2a;
+    }
+
+    .detail-left h2 {
+      font-family: var(--serif);
+      color: var(--text);
+      font-size: 1.4rem;
+      margin: 0 0 0.25rem 0;
+    }
+
+    .detail-left p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .detail-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--border);
+      border: 1px solid #333;
+    }
+
+    .detail-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .video-placeholder {
+      width: 100%;
+      height: 100%;
+      background: var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      border: 1px solid #333;
+    }
+
+    .back-link {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: inline-block;
+      margin-bottom: 0.5rem;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    .detail-right {
+      background: transparent;
+      overflow-y: auto;
+      padding: 2rem;
+    }
+
+    .detail-right h3 {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin: 0 0 1rem 0;
+    }
+
+    .code-block {
+      margin-bottom: 2.5rem;
+    }
+
+    .code-block .code-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    pre code.hljs {
+      background: #141414;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="detail-layout">
+
+    <div class="detail-left">
+      <div>
+        <a class="back-link" href="index.html">← Back</a>
+        <h2>TrueType Font Renderer</h2>
+        <p>A hand-written TrueType binary parser with no external dependencies. Glyphs are rendered via a signed distance field pipeline — 64×64 distance fields computed per glyph via winding-number tests, uploaded as float textures, and anti-aliased in GLSL.</p>
+      </div>
+
+      <div class="detail-video">
+        <video id="font-engine-video" autoplay muted loop playsinline>
+          <source src="font_engine.mp4" type="video/mp4">
+        </video>
+      </div>
+
+      <div class="detail-video">
+        <video id="detail-video" autoplay muted loop playsinline>
+          <source src="ttf_interpreter.mp4" type="video/mp4">
+        </video>
+      </div>
+    </div>
+
+    <div class="detail-right">
+      <h3>Glyph Hierarchy</h3>
+
+      <div class="code-block">
+        <span class="code-label">shape.h — base renderable</span>
+        <pre><code class="language-cpp">class Shape : public Clickable&lt;Shape&gt; {
+protected:
+    Mesh mesh;
+    glm::mat4 modellingTransform = glm::mat4(1.0f);
+    glm::vec3 colour = glm::vec3(1.0f);
+    unsigned int texture = 0;
+
+public:
+    virtual void render(ShaderProgram shaderProgram) = 0;
+    virtual std::shared_ptr&lt;Shape&gt; clone() = 0;
+    virtual std::vector&lt;glm::vec3&gt; getAABB();
+    virtual void setModelingTransform(glm::mat4&amp;&amp; transform);
+    virtual void updateModellingTransform(glm::mat4&amp;&amp; transform);
+    virtual void translate(glm::mat4&amp; translation);
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">glyph.h — abstract glyph, extends Shape</span>
+        <pre><code class="language-cpp">class Glyph : public Shape {
+public:
+    glm::mat4 addedTransform = glm::mat4(1.0f);
+    int unitsPerEm;
+    int emSpaceBoundingBox[4]; // minX, minY, maxX, maxY in em-space
+    unsigned short advanceWidth;
+    short leftSideBearing;
+
+    virtual int* getEmSpaceBoundingBox();
+    virtual std::vector&lt;std::vector&lt;glm::vec3&gt;&gt; getControlPoints() = 0;
+    virtual int getIndex() const = 0;
+    bool isEmpty();
+
+    // Overrides transform to compose with addedTransform,
+    // which carries per-component offsets in compound glyphs.
+    void updateModellingTransform(glm::mat4&amp;&amp; transform) override;
+
+    // AABB computed by mapping em-space bounding box
+    // through the full modellingTransform * addedTransform.
+    std::vector&lt;glm::vec3&gt; getAABB() override;
+
+private:
+    virtual void init() = 0;
+protected:
+    virtual void addTransform(glm::mat4 add) = 0;
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">glyph.h — simple glyph (leaf node)</span>
+        <pre><code class="language-cpp">class SimpleGlyph : public Glyph {
+    // Holds the SDF texture and the Bézier control points
+    // parsed from the TTF glyf table.
+private:
+    GLuint vao, vbo, ebo, sdfTexture;
+    float sdfData[64 * 64]{};            // 64×64 float SDF
+    std::vector&lt;std::vector&lt;glm::vec3&gt;&gt; controlPoints;
+    bool bInitialized = false;
+
+    // Winding-number signed distance computation.
+    // Called once per pixel of the SDF grid at load time.
+    float computeSignedDistance(glm::vec2 p,
+                                std::vector&lt;glm::vec4&gt;&amp; edges,
+                                int numEdges);
+
+    // Uploads SDF to GPU, builds a quad VAO sized to the
+    // glyph's em-space bounding box.
+    void init() override;
+
+public:
+    // Binds the SDF texture, sets minBounds/maxBounds uniforms,
+    // draws the bounding-box quad — the fragment shader does the rest.
+    void render(ShaderProgram shaderProgram) override;
+
+    std::shared_ptr&lt;Shape&gt; clone() override;
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">glyph.h — compound glyph (composite node)</span>
+        <pre><code class="language-cpp">struct GlyphAndTransform {
+    glm::mat4 transform;        // per-component offset from TTF
+    std::shared_ptr&lt;Glyph&gt; glyph;
+};
+
+class CompoundGlyph : public Glyph {
+    // Composite pattern: delegates everything to child glyphs.
+    // Used for glyphs like 'é' that are built from simpler parts.
+private:
+    std::vector&lt;GlyphAndTransform&gt; childGlyphs;
+
+    // Propagates the parent transform down to each child,
+    // composing with the per-component offset matrix.
+    void addTransform(glm::mat4 add) override;
+
+public:
+    void render(ShaderProgram shaderProgram) override {
+        for (auto&amp; glyph : childGlyphs)
+            glyph.glyph-&gt;render(shaderProgram);
+    }
+
+    std::vector&lt;std::vector&lt;glm::vec3&gt;&gt; getControlPoints() override;
+    void setModelingTransform(glm::mat4&amp;&amp; transform) override;
+    std::shared_ptr&lt;Shape&gt; clone() override;
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">glyph.h — font manager (glyph cache)</span>
+        <pre><code class="language-cpp">class FontManager {
+    // Caches loaded glyphs by insertion index.
+    // Always returns clones — callers own their instance.
+public:
+    const int unitsPerEm;
+    bool bReady = false;
+
+    // Looks up a glyph by Unicode codepoint via the cmap table.
+    std::shared_ptr&lt;Glyph&gt; getFromUnicode(int codepoint);
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">glyph.h — font loader</span>
+        <pre><code class="language-cpp">class FontLoader {
+    // Spawns one thread per glyph — wall time ≈ slowest single glyph.
+    // Calls manager-&gt;bReady = true when the last glyph is inserted.
+public:
+    static std::shared_ptr&lt;FontManager&gt; loadFont(
+        TTFont&amp; font,
+        std::vector&lt;std::function&lt;void(std::shared_ptr&lt;Glyph&gt;)&gt;&gt; callbacks);
+
+    // Synchronous overload — blocks until all glyphs are loaded.
+    static std::shared_ptr&lt;FontManager&gt; loadFont(TTFont&amp; font);
+
+    static std::shared_ptr&lt;Glyph&gt; computeGlyphFromTTFont(
+        TTFont&amp; font, int insertionIndex);
+};</code></pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    hljs.highlightAll();
+    const v = document.getElementById('detail-video');
+    v.addEventListener('loadedmetadata', () => { v.playbackRate = 2; });
+    const v2 = document.getElementById('font-engine-video');
+    v2.addEventListener('loadedmetadata', () => { v2.playbackRate = 2; });
+  </script>
+  <script src="background.js"></script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

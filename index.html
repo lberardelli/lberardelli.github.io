@@ -31,12 +31,12 @@
     </section>
 
     <section class="demo" id="ttf">
-      <div class="demo-video">
-        <div class="video-placeholder">
-          <span>TTF Renderer — video coming soon</span>
-        </div>
+      <div class="demo-video" onclick="window.location.href='ttf_detail.html'" style="cursor:pointer;">
+        <video id="ttf-video" autoplay muted loop playsinline>
+          <source src="ttf_interpreter.mp4" type="video/mp4">
+        </video>
       </div>
-      <div class="demo-text">
+      <div class="demo-text" onclick="window.location.href='ttf_detail.html'" style="cursor:pointer;">
         <h3>TrueType Font Renderer</h3>
         <p>A hand-written TrueType font binary parser with no external dependencies. Supports simple and compound glyphs, full table parsing (glyf, loca, hmtx, cmap), and matrix-based component composition.</p>
         <p>Glyphs are rendered via a signed distance field (SDF) pipeline: per-glyph 64×64 distance fields computed via winding-number tests, uploaded as float textures, and anti-aliased in GLSL — giving resolution-independent text with no libraries.</p>
@@ -44,12 +44,12 @@
     </section>
 
     <section class="demo alt" id="gameboy">
-      <div class="demo-video">
-        <div class="video-placeholder">
-          <span>Game Boy Tile Editor — video coming soon</span>
-        </div>
+      <div class="demo-video" onclick="window.location.href='tile_detail.html'" style="cursor:pointer;">
+        <video id="tile-video" autoplay muted loop playsinline>
+          <source src="tile_data.mp4" type="video/mp4">
+        </video>
       </div>
-      <div class="demo-text">
+      <div class="demo-text" onclick="window.location.href='tile_detail.html'" style="cursor:pointer;">
         <h3>Game Boy Tile Data Editor</h3>
         <p>An interactive 8×8 pixel grid editor built on top of the Polydeukes framework. Clicks cycle through the 4 DMG palette shades, with the raw tile bytes displayed live via the custom TTF renderer.</p>
         <p>A direct application of the framework's ray-cast click system and font renderer — a non-trivial, spec-accurate tool assembled from reusable primitives.</p>
@@ -57,12 +57,12 @@
     </section>
 
     <section class="demo" id="spline">
-      <div class="demo-video">
-        <div class="video-placeholder">
-          <span>Spline Editor — video coming soon</span>
-        </div>
+      <div class="demo-video" onclick="window.location.href='spline_detail.html'" style="cursor:pointer;">
+        <video id="spline-video" autoplay muted loop playsinline>
+          <source src="spline_editor.mp4" type="video/mp4">
+        </video>
       </div>
-      <div class="demo-text">
+      <div class="demo-text" onclick="window.location.href='spline_detail.html'" style="cursor:pointer;">
         <h3>Bézier Spline Editor</h3>
         <p>A real-time Bézier curve and surface editor using OpenGL tessellation shaders. Control points are draggable — drag callbacks feed updated coordinates directly to the GPU shader, keeping the spline live at all times.</p>
         <p>The same spline infrastructure underpins the TTF renderer, where glyph outlines are represented as quadratic Bézier curves parsed directly from the font file.</p>
@@ -70,36 +70,36 @@
     </section>
 
     <section class="demo alt" id="particles">
-      <div class="demo-video">
-        <div class="video-placeholder">
-          <span>Particle System — video coming soon</span>
-        </div>
+      <div class="demo-video" onclick="window.location.href='physics_detail.html'" style="cursor:pointer;">
+        <video id="physics-video" autoplay muted loop playsinline>
+          <source src="physics_playground.mp4" type="video/mp4">
+        </video>
       </div>
-      <div class="demo-text">
+      <div class="demo-text" onclick="window.location.href='physics_detail.html'" style="cursor:pointer;">
         <h3>Particle System</h3>
         <p>A CPU-based physics engine with pluggable force callbacks. Built-in forces include gravity, spring (Hooke's law), and velocity-dependent drag. Integration uses velocity Verlet with per-particle AABB collision detection.</p>
       </div>
     </section>
 
     <section class="demo" id="chip8">
-      <div class="demo-video">
-        <div class="video-placeholder">
-          <span>Chip-8 Interpreter — video coming soon</span>
-        </div>
+      <div class="demo-video" onclick="window.location.href='chip8_detail.html'" style="cursor:pointer;">
+        <video id="chip8-video" autoplay muted loop playsinline>
+          <source src="ch8_emulator.mp4" type="video/mp4">
+        </video>
       </div>
-      <div class="demo-text">
+      <div class="demo-text" onclick="window.location.href='chip8_detail.html'" style="cursor:pointer;">
         <h3>Chip-8 Interpreter</h3>
         <p>A complete Chip-8 emulator rendered through the Polydeukes framework. An exercise in implementing a well-specified virtual machine and feeding its display output into a custom OpenGL renderer.</p>
       </div>
     </section>
 
     <section class="demo alt" id="bvh">
-      <div class="demo-video">
-        <div class="video-placeholder">
-          <span>BVH Motion Capture — video coming soon</span>
-        </div>
+      <div class="demo-video" onclick="window.location.href='bvh_detail.html'" style="cursor:pointer;">
+        <video id="bvh-video" autoplay muted loop playsinline>
+          <source src="bvh_interpreter.mp4" type="video/mp4">
+        </video>
       </div>
-      <div class="demo-text">
+      <div class="demo-text" onclick="window.location.href='bvh_detail.html'" style="cursor:pointer;">
         <h3>BVH Motion Capture Interpreter</h3>
         <p>A parser and playback system for the BVH (Biovision Hierarchy) motion capture format. Parses joint hierarchies and per-frame Euler angle data, reconstructing skeletal animation at runtime with support for all six Euler angle orderings.</p>
       </div>
@@ -112,5 +112,21 @@
   </footer>
 
   <script src="background.js"></script>
+  <script>
+    const ttfVideo = document.getElementById('ttf-video');
+    ttfVideo.addEventListener('loadedmetadata', () => { ttfVideo.playbackRate = 2; });
+    const tileVideo = document.getElementById('tile-video');
+    tileVideo.addEventListener('loadedmetadata', () => { tileVideo.playbackRate = 2; });
+    const splineVideo = document.getElementById('spline-video');
+    splineVideo.addEventListener('loadedmetadata', () => { splineVideo.playbackRate = 2; });
+    const physicsVideo = document.getElementById('physics-video');
+    physicsVideo.addEventListener('loadedmetadata', () => { physicsVideo.playbackRate = 2; });
+    const chip8Video = document.getElementById('chip8-video');
+    chip8Video.addEventListener('loadedmetadata', () => { chip8Video.playbackRate = 2; });
+    const bvhVideo = document.getElementById('bvh-video');
+    bvhVideo.addEventListener('loadedmetadata', () => { bvhVideo.playbackRate = 0.667; });
+  </script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>

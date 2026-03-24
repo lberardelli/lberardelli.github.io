@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chip-8 Interpreter — Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <style>
+    body { overflow: hidden; }
+
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    .detail-left > * { position: relative; z-index: 1; }
+
+    .detail-left {
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding: 2rem;
+      overflow-y: auto;
+      border-right: 1px solid #2a2a2a;
+    }
+
+    .detail-left h2 {
+      font-family: var(--serif);
+      color: var(--text);
+      font-size: 1.4rem;
+      margin: 0 0 0.25rem 0;
+    }
+
+    .detail-left p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .detail-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--border);
+      border: 1px solid #333;
+    }
+
+    .detail-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .back-link {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: inline-block;
+      margin-bottom: 0.5rem;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    .detail-right {
+      background: transparent;
+      overflow-y: auto;
+      padding: 2rem;
+    }
+
+    .detail-right h3 {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin: 0 0 1rem 0;
+    }
+
+    .code-block {
+      margin-bottom: 2.5rem;
+    }
+
+    .code-block .code-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    pre code.hljs {
+      background: #141414;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="detail-layout">
+
+    <div class="detail-left">
+      <div>
+        <a class="back-link" href="index.html">← Back</a>
+        <h2>Chip-8 Interpreter</h2>
+        <p>A complete Chip-8 virtual machine implemented in C++ and rendered through the Polydeukes framework. The 64×32 display is a grid of clickable Polydeukes Squares whose colours are toggled by the interpreter each frame. The fetch-decode-execute loop runs 5 instructions per frame as a preRenderCustomization callback, keeping the VM tightly coupled to the render loop without a separate thread.</p>
+      </div>
+
+      <div class="detail-video">
+        <video id="chip8-logo-video" autoplay muted loop playsinline>
+          <source src="ch8_logo.mp4" type="video/mp4">
+        </video>
+      </div>
+
+      <div class="detail-video">
+        <video id="chip8-video" autoplay muted loop playsinline>
+          <source src="ch8_emulator.mp4" type="video/mp4">
+        </video>
+      </div>
+    </div>
+
+    <div class="detail-right">
+      <h3>VM Architecture</h3>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — Chip8Interpreter (machine state)</span>
+        <pre><code class="language-cpp">// The complete Chip-8 machine state in one class.
+// The display is a pointer to an array of 2048 Polydeukes Squares —
+// the interpreter sets pixel colours directly; no intermediate
+// framebuffer or texture upload required.
+class Chip8Interpreter {
+    std::array&lt;unsigned int, 4096&gt; ram{};   // 4 KB flat address space
+    unsigned int programCounter{};           // starts at 0x200 (ROM load point)
+    unsigned int indexRegister{};            // I — points into RAM for sprite data
+    std::stack&lt;unsigned int&gt; stack{};        // subroutine call/return stack
+    unsigned int soundTimer{};               // decrements at 60 Hz; buzzes while &gt; 0
+    unsigned int delayTimer{};               // decrements at 60 Hz; readable by program
+    std::array&lt;unsigned int, 16&gt; registers{};// V0–VF (VF doubles as carry/borrow/collision flag)
+    std::array&lt;std::shared_ptr&lt;Shape&gt;, 2048&gt;* display{};
+    Chip8InputHandler* inputHandler;
+
+public:
+    // Runs 5 fetch-decode-execute cycles per call.
+    // Called once per frame via renderer.addPreRenderCustomization().
+    void fetchDecodeExecute();
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — Chip8InputHandler (GLFW key bridge)</span>
+        <pre><code class="language-cpp">// Maps the Chip-8's 16-key hex keypad to a QWERTY layout
+// via a static GLFW key callback.
+// is_key_pressed[] is polled each cycle by the interpreter —
+// no event queue, just instantaneous state.
+class Chip8InputHandler {
+    static const int key_codes[16] = {
+        GLFW_KEY_1, GLFW_KEY_2, GLFW_KEY_3, GLFW_KEY_4,
+        GLFW_KEY_Q, GLFW_KEY_W, GLFW_KEY_E, GLFW_KEY_A,
+        GLFW_KEY_S, GLFW_KEY_D, GLFW_KEY_F, GLFW_KEY_Z,
+        GLFW_KEY_X, GLFW_KEY_C, GLFW_KEY_V, /* ... */
+    };
+    static bool is_key_pressed[16];
+
+    static void key_callback(GLFWwindow*, int key, int, int action, int) {
+        int idx = isKeyOfInterest(key);
+        if (idx &gt;= 0)
+            is_key_pressed[idx] = (action == GLFW_PRESS);
+    }
+
+public:
+    explicit Chip8InputHandler(GLFWwindow* window) {
+        glfwSetKeyCallback(window, key_callback);
+    }
+    bool isKeyPressed(int index) { return is_key_pressed[index]; }
+};</code></pre>
+      </div>
+
+      <h3>Fetch-Decode-Execute</h3>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — opcode dispatch (select cases; full set not shown)</span>
+        <pre><code class="language-cpp">void fetchDecodeExecute() {
+    for (int i = 0; i &lt; 5; ++i) {
+        // Fetch: big-endian 16-bit instruction from RAM.
+        unsigned int instruction = (ram[programCounter] &lt;&lt; 8) | ram[programCounter + 1];
+        programCounter += 2;
+
+        if (instruction == 0x00E0) {
+            // CLS — clear display: set all 2048 pixels to black.
+            for (auto pixel : *display)
+                pixel-&gt;setColour(glm::vec3(0.f));
+
+        } else if (instruction == 0x00EE) {
+            // RET — pop return address from stack.
+            programCounter = stack.top(); stack.pop();
+
+        } else if ((instruction &amp; 0xF000) == 0x1000) {
+            // JP addr — unconditional jump.
+            programCounter = instruction &amp; 0xFFF;
+
+        } else if ((instruction &amp; 0xF000) == 0x2000) {
+            // CALL addr — push PC, jump to subroutine.
+            stack.push(programCounter);
+            programCounter = instruction &amp; 0xFFF;
+
+        } else if ((instruction &amp; 0xF000) == 0x3000) {
+            // SE Vx, byte — skip next if Vx == kk.
+            if (registers[(instruction &amp; 0xF00) &gt;&gt; 8] == (instruction &amp; 0xFF))
+                programCounter += 2;
+
+        } else if ((instruction &amp; 0xF000) == 0x6000) {
+            // LD Vx, byte — load immediate into register.
+            registers[(instruction &amp; 0xF00) &gt;&gt; 8] = instruction &amp; 0xFF;
+
+        } else if ((instruction &amp; 0xF000) == 0x7000) {
+            // ADD Vx, byte — add immediate, wrapping at 256 (no carry flag).
+            registers[(instruction &amp; 0xF00) &gt;&gt; 8] =
+                (registers[(instruction &amp; 0xF00) &gt;&gt; 8] + (instruction &amp; 0xFF)) % 256;
+
+        } else if ((instruction &amp; 0xF000) == 0x8000) {
+            // 8xy_ — register-to-register ALU ops.
+            unsigned int x = (instruction &amp; 0xF00) &gt;&gt; 8;
+            unsigned int y = (instruction &amp; 0xF0)  &gt;&gt; 4;
+            switch (instruction &amp; 0xF) {
+                case 0x0: registers[x]  = registers[y]; break;           // LD
+                case 0x1: registers[x] |= registers[y]; break;           // OR
+                case 0x2: registers[x] &amp;= registers[y]; break;           // AND
+                case 0x3: registers[x] ^= registers[y]; break;           // XOR
+                case 0x4: {                                               // ADD w/ carry
+                    unsigned int result = registers[x] + registers[y];
+                    registers[0xF] = result &gt; 255 ? 1 : 0;
+                    registers[x] = result % 256;
+                    break;
+                }
+                case 0x5: {                                               // SUB w/ borrow
+                    registers[0xF] = registers[x] &gt;= registers[y] ? 1 : 0;
+                    registers[x] = (registers[x] - registers[y] + 256) % 256;
+                    break;
+                }
+                case 0x6:                                                 // SHR
+                    registers[0xF] = registers[x] &amp; 1;
+                    registers[x] &gt;&gt;= 1;
+                    break;
+            }
+
+        } else if ((instruction &amp; 0xF000) == 0xA000) {
+            // LD I, addr — load index register.
+            indexRegister = instruction &amp; 0xFFF;
+
+        } else if ((instruction &amp; 0xF000) == 0xC000) {
+            // RND Vx, byte — Vx = random &amp; kk.
+            std::uniform_int_distribution&lt;std::mt19937::result_type&gt; dist(0, 0xFFFFFFFF);
+            registers[(instruction &amp; 0xF00) &gt;&gt; 8] =
+                (instruction &amp; 0xFF) &amp; dist(std::mt19937(std::random_device{}()));
+        }
+
+        // ... Fx07 (read delay timer), Fx15/Fx18 (set timers),
+        // Fx1E (I += Vx), Fx0A (block on keypress),
+        // Fx29 (I = digit sprite addr), Fx33 (BCD store),
+        // Fx55/Fx65 (register dump/load) ...
+
+        if (delayTimer &gt; 0) --delayTimer;
+        if (soundTimer &gt; 0) --soundTimer;
+    }
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — DXYN sprite draw (collision detection)</span>
+        <pre><code class="language-cpp">// DXYN: draw an N-row sprite at (Vx, Vy).
+// Sprite data is N bytes starting at ram[I]; each bit is one pixel.
+// Pixels are XOR'd — if a pixel is turned off, VF is set (collision flag).
+// This is how Chip-8 games detect when sprites overlap.
+else if ((instruction &amp; 0xF000) == 0xD000) {
+    unsigned int x      = registers[(instruction &amp; 0xF00) &gt;&gt; 8] &amp; 63; // wrap at display width
+    unsigned int y      = registers[(instruction &amp; 0xF0)  &gt;&gt; 4] &amp; 31; // wrap at display height
+    unsigned int startIdx = y * 64 + x;
+    int height = instruction &amp; 0xF;
+    registers[0xF] = 0;
+
+    for (int row = 0; row &lt; height; ++row) {
+        unsigned int sprite = ram[indexRegister + row]; // one byte = 8 pixels
+        for (int col = 0; col &lt; 8; ++col) {
+            if ((sprite &amp; 1) == 0) { sprite &gt;&gt;= 1; continue; } // bit off — skip
+            if (x + 8 - col &gt; 63) { sprite &gt;&gt;= 1; continue; }  // clip at right edge
+
+            auto pixel = (*display)[startIdx + 7 - col];
+            if (pixel-&gt;getColour().x &gt; 0.5f) {
+                registers[0xF] = 1;                     // collision: pixel was on
+                pixel-&gt;setColour(glm::vec3(0.f));       // XOR → off
+            } else {
+                pixel-&gt;setColour(glm::vec3(1.f));       // XOR → on
+            }
+            sprite &gt;&gt;= 1;
+        }
+        startIdx += 64;
+        if (y + row + 1 &gt; 31) break; // clip at bottom edge
+    }
+}</code></pre>
+      </div>
+
+      <h3>Scene Setup</h3>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — chipEightInterpreter (display grid + ROM load)</span>
+        <pre><code class="language-cpp">void chipEightInterpreter(GLFWwindow* window) {
+    // 64×32 grid of Squares — pixel colours toggled directly
+    // by the interpreter; no texture upload or framebuffer needed.
+    std::array&lt;std::shared_ptr&lt;Shape&gt;, 2048&gt; display{};
+    glm::vec3 cursor = glm::vec3(-25.37f, 14.04f, 0.f);
+    for (int i = 0; i &lt; 32; ++i) {
+        for (int j = 0; j &lt; 64; ++j) {
+            auto px = SquareBuilder()
+                .withColour(glm::vec3(0.f))
+                .build();
+            px-&gt;setModelingTransform(
+                glm::scale(glm::mat4(1.f), glm::vec3(.8054f, .9061f, 1.f)));
+            px-&gt;updateModellingTransform(
+                glm::translate(glm::mat4(1.f), cursor));
+            cursor.x += .8054f;
+            renderer.addMesh(px);
+            display[i * 64 + j] = px;
+        }
+        cursor = glm::vec3(-25.37f, cursor.y - .9061f, 0.f);
+    }
+
+    // RAM layout: 0x000–0x04F = built-in digit sprites (0–F),
+    //             0x200–...   = ROM (program entry point).
+    std::array&lt;unsigned int, 4096&gt; ram{};
+    const unsigned int digitBitmaps[16][5] = {
+        {0xF0,0x90,0x90,0x90,0xF0}, // 0
+        {0x20,0x60,0x20,0x20,0x70}, // 1
+        // ... 2–F
+    };
+    for (int i = 0; i &lt; 16; ++i)
+        for (int j = 0; j &lt; 5; ++j)
+            ram[i * 5 + j] = digitBitmaps[i][j];
+
+    // Load ROM bytes starting at 0x200.
+    std::ifstream rom("snake.ch8", std::ios::binary);
+    char buf[2]; int offset = 0;
+    while (rom.read(buf, 2)) {
+        ram[0x200 + offset]     = static_cast&lt;unsigned char&gt;(buf[0]);
+        ram[0x200 + offset + 1] = static_cast&lt;unsigned char&gt;(buf[1]);
+        offset += 2;
+    }
+
+    // Wire the interpreter into the render loop as a
+    // preRenderCustomization — runs 5 instructions per frame.
+    unsigned int pc = 0x200;
+    Chip8InputHandler handler(window);
+    Chip8Interpreter interpreter(ram, pc, /*...*/ &amp;display, &amp;handler);
+    renderer.addPreRenderCustomization([&amp;interpreter]() {
+        interpreter.fetchDecodeExecute();
+    });
+    renderer.buildandrender(window, &amp;camera, &amp;theScene);
+}</code></pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    hljs.highlightAll();
+    const v = document.getElementById('chip8-video');
+    v.addEventListener('loadedmetadata', () => { v.playbackRate = 2; });
+    const v2 = document.getElementById('chip8-logo-video');
+    v2.addEventListener('loadedmetadata', () => { v2.playbackRate = 2; });
+  </script>
+  <script src="background.js"></script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

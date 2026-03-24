@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Game Boy Tile Data Editor — Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <style>
+    body { overflow: hidden; }
+
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    .detail-left > * { position: relative; z-index: 1; }
+
+    .detail-left {
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding: 2rem;
+      overflow-y: auto;
+      border-right: 1px solid #2a2a2a;
+    }
+
+    .detail-left h2 {
+      font-family: var(--serif);
+      color: var(--text);
+      font-size: 1.4rem;
+      margin: 0 0 0.25rem 0;
+    }
+
+    .detail-left p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .detail-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--border);
+      border: 1px solid #333;
+    }
+
+    .detail-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .back-link {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: inline-block;
+      margin-bottom: 0.5rem;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    .detail-right {
+      background: transparent;
+      overflow-y: auto;
+      padding: 2rem;
+    }
+
+    .detail-right h3 {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin: 0 0 1rem 0;
+    }
+
+    .code-block {
+      margin-bottom: 2.5rem;
+    }
+
+    .code-block .code-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    pre code.hljs {
+      background: #141414;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="detail-layout">
+
+    <div class="detail-left">
+      <div>
+        <a class="back-link" href="index.html">← Back</a>
+        <h2>Game Boy Tile Data Editor</h2>
+        <p>An interactive 8×8 pixel grid editor built on Polydeukes. Left-click cycles a pixel forward through the 4 DMG palette shades; right-click cycles back. The raw two-bit-per-pixel tile bytes are displayed live via the custom TTF renderer and updated on every click.</p>
+      </div>
+
+      <div class="detail-video">
+        <video id="tile-video" autoplay muted loop playsinline>
+          <source src="tile_data.mp4" type="video/mp4">
+        </video>
+      </div>
+    </div>
+
+    <div class="detail-right">
+      <h3>TextBox Hierarchy &amp; Scene Setup</h3>
+
+      <div class="code-block">
+        <span class="code-label">textbox.h — ScrollBox (live hex readout)</span>
+        <pre><code class="language-cpp">// Displays a 128-bit value as 32 hex digits.
+// Scrolls up/down with keyboard or mouse wheel.
+// Each character slot is a pre-positioned Glyph clone.
+class ScrollBox : public Shape {
+    std::shared_ptr&lt;Glyph&gt; characters[32];
+    BigInt internalValue;               // 128-bit counter
+    std::shared_ptr&lt;FontManager&gt; fontManager;
+    float width, height;
+
+    // Re-fetches and repositions all 32 glyph clones
+    // from the font manager whenever the value changes.
+    void updateScrollBar();
+
+public:
+    ScrollBox(GLFWwindow*, std::shared_ptr&lt;FontManager&gt;,
+              float width, float height);
+
+    // Exposes raw 128-bit storage so the tile editor
+    // can pack pixel colour bits directly into it.
+    unsigned int* getInternalData();
+
+    void render(ShaderProgram shaderProgram) override;
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">textbox.h — TextBox (palette input)</span>
+        <pre><code class="language-cpp">// Editable text field backed by a canvas Square.
+// Each keystroke appends a Glyph clone positioned at
+// the current cursor, advancing by advanceWidth.
+class TextBox : public Shape {
+    std::shared_ptr&lt;Square&gt; canvas;
+    std::shared_ptr&lt;Square&gt; cursor;
+    std::shared_ptr&lt;FontManager&gt; manager;
+    glm::vec3 cursorPosition;
+    std::deque&lt;GlyphAndCursorPosition&gt; gandcp;
+    ShaderProgram* glyphShaderProgram;
+
+public:
+    // Accepts an existing Square as the canvas background,
+    // so the tile editor can pass in an image-textured quad.
+    TextBox(GLFWwindow*, std::shared_ptr&lt;FontManager&gt;,
+            std::shared_ptr&lt;Square&gt; canvas,
+            float width, float height, ShaderProgram*);
+
+    void setData(std::string data);
+    void setData(std::vector&lt;int&gt; data);
+    std::vector&lt;int&gt; getData() const;
+
+    void render(ShaderProgram shaderProgram) override;
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — tile colour → raw bytes</span>
+        <pre><code class="language-cpp">// Each DMG pixel is 2 bits packed into two bitplanes.
+// Byte layout per row: [low-plane byte | high-plane byte].
+// This unpacks a colour index (0–3) into the correct bits
+// of the ScrollBox's internal 128-bit tile data buffer.
+void updateScrollBoxBasedOnTileColour(
+        int i, int j,
+        unsigned int* data,
+        int* colourIndices) {
+    int offset = 16 * ((7 - i) % 2);
+    if (colourIndices[i*8 + j] == 0) {
+        data[i/2] &amp;= ~(1u &lt;&lt; (offset + (7-j)));
+        data[i/2] &amp;= ~(1u &lt;&lt; (offset + (7-j) + 8));
+    } else if (colourIndices[i*8 + j] == 1) {
+        data[i/2] &amp;= ~(1u &lt;&lt; (offset + (7-j)));
+        data[i/2] |=  (1u &lt;&lt; (offset + (7-j) + 8));
+    } else if (colourIndices[i*8 + j] == 2) {
+        data[i/2] |=  (1u &lt;&lt; (offset + (7-j)));
+        data[i/2] &amp;= ~(1u &lt;&lt; (offset + (7-j) + 8));
+    } else {
+        data[i/2] |=  (1u &lt;&lt; (offset + (7-j)));
+        data[i/2] |=  (1u &lt;&lt; (offset + (7-j) + 8));
+    }
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — scene setup</span>
+        <pre><code class="language-cpp">void renderTileDataInterpreter(GLFWwindow* window) {
+    // DMG palette: white → light green → dark green → black
+    glm::vec3 rawColourData[4] = {
+        glm::vec3(235/255.f, 255/255.f, 230/255.f),
+        glm::vec3(178/255.f, 255/255.f, 102/255.f),
+        glm::vec3(102/255.f, 204/255.f,  55/255.f),
+        glm::vec3( 25/255.f,  51/255.f,  15/255.f),
+    };
+    unsigned char palette = 0b11100100; // identity mapping
+
+    // ScrollBox shows the live 128-bit tile data as hex.
+    auto scrollBox = std::make_unique&lt;ScrollBox&gt;(
+        window, manager, 10, 0.5f);
+
+    // TextBox holds the 4-digit palette mapping string.
+    auto textBox = std::make_unique&lt;TextBox&gt;(
+        window, manager, 1.f, 0.5f, &amp;glyphProgram);
+    textBox-&gt;setData("3210");
+
+    // 8×8 grid of clickable squares — one per pixel.
+    // Left-click advances colour index; right-click retreats.
+    for (int i = 0; i &lt; 8; ++i) {
+        for (int j = 0; j &lt; 8; ++j) {
+            glm::vec3 pos(-3.5f + j, 3.5f - i, 0.f);
+            squares.push_back(
+                SquareBuilder()
+                    .withPosition(pos)
+                    .withOnClickCallback([&amp;, i, j](auto) {
+                        colourIndices[i*8+j] =
+                            (colourIndices[i*8+j] + 1) % 4;
+                        updateScrollBoxBasedOnTileColour(
+                            i, j,
+                            scrollBox-&gt;getInternalData(),
+                            colourIndices);
+                        scrollBox-&gt;updateScrollBar();
+                    })
+                    .build()
+            );
+        }
+    }
+
+    // Pre-render callback: reads tile bytes + palette,
+    // drives square colours every frame.
+    renderer.addPreRenderCustomization([&amp;]() {
+        updatePaletteData(palette, textBox-&gt;getData());
+        for (int i = 0; i &lt; 4; ++i) {
+            unsigned char lo = data[i] &gt;&gt; 24;
+            unsigned char hi = data[i] &lt;&lt; 8 &gt;&gt; 24;
+            for (int j = 0; j &lt; 8; ++j) {
+                unsigned char idx = getColourIndexFromPalette(
+                    palette,
+                    (hi &gt;&gt; (7-j) &amp; 1) &lt;&lt; 1 | (lo &gt;&gt; (7-j) &amp; 1));
+                squares[i*2*8 + j]-&gt;setColour(rawColourData[idx]);
+            }
+        }
+    });
+
+    renderer.buildandrender(window, &amp;camera, &amp;theScene);
+}</code></pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    hljs.highlightAll();
+    const v = document.getElementById('tile-video');
+    v.addEventListener('loadedmetadata', () => { v.playbackRate = 2; });
+  </script>
+  <script src="background.js"></script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

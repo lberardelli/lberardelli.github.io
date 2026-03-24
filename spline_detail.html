@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bézier Spline Editor — Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <style>
+    body { overflow: hidden; }
+
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    .detail-left > * { position: relative; z-index: 1; }
+
+    .detail-left {
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding: 2rem;
+      overflow-y: auto;
+      border-right: 1px solid #2a2a2a;
+    }
+
+    .detail-left h2 {
+      font-family: var(--serif);
+      color: var(--text);
+      font-size: 1.4rem;
+      margin: 0 0 0.25rem 0;
+    }
+
+    .detail-left p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .detail-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--border);
+      border: 1px solid #333;
+    }
+
+    .detail-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .back-link {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: inline-block;
+      margin-bottom: 0.5rem;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    .detail-right {
+      background: transparent;
+      overflow-y: auto;
+      padding: 2rem;
+    }
+
+    .detail-right h3 {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin: 0 0 1rem 0;
+    }
+
+    .code-block {
+      margin-bottom: 2.5rem;
+    }
+
+    .code-block .code-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    pre code.hljs {
+      background: #141414;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="detail-layout">
+
+    <div class="detail-left">
+      <div>
+        <a class="back-link" href="index.html">← Back</a>
+        <h2>Bézier Spline Editor</h2>
+        <p>Real-time Bézier curve and surface editor using OpenGL tessellation shaders. Click to place control points, commit them into a cubic patch, then drag any point live — callbacks push updated coordinates straight to the GPU via glBufferData every frame. The same spline primitives underpin the TTF renderer, where glyph outlines are quadratic Béziers parsed from the font binary.</p>
+      </div>
+
+      <div class="detail-video">
+        <video id="spline-video" autoplay muted loop playsinline>
+          <source src="spline_editor.mp4" type="video/mp4">
+        </video>
+      </div>
+
+      <div class="detail-video">
+        <video id="bpt-video" autoplay muted loop playsinline>
+          <source src="bpt_interpreter.mp4" type="video/mp4">
+        </video>
+      </div>
+    </div>
+
+    <div class="detail-right">
+      <h3>Bézier Curves</h3>
+
+      <div class="code-block">
+        <span class="code-label">spline.h — SplineCurve (cubic Bézier curve)</span>
+        <pre><code class="language-cpp">// A single cubic Bézier segment. Uploads 4 control points
+// as a GL_PATCHES draw call; the TCS/TES pipeline evaluates
+// the curve on the GPU via de Casteljau.
+class SplineCurve : public Shape {
+    unsigned int VAO, VBO;
+    float vertices[12]{};   // 4 × vec3 control points
+
+public:
+    SplineCurve(glm::vec3 p0, glm::vec3 p1,
+                glm::vec3 p2, glm::vec3 p3);
+
+    // Reuploads the VBO immediately so drag callbacks
+    // keep the curve live at every frame.
+    void updateLocation(int i, glm::vec3 newPosition);
+
+    void render(ShaderProgram shaderProgram) override {
+        shaderProgram.setInt("NumSegments", 16);
+        shaderProgram.setInt("NumStrips", 100);
+        glBindVertexArray(VAO);
+        glPatchParameteri(GL_PATCH_VERTICES, 4);
+        glDrawArrays(GL_PATCHES, 0, 4);
+    }
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">splinecurvetcs.glsl — tessellation control shader</span>
+        <pre><code class="language-glsl">#version 410 core
+
+layout(vertices = 4) out;
+uniform int NumSegments;
+uniform int NumStrips;
+
+void main() {
+    // Pass control points through unmodified —
+    // all the work happens in the TES.
+    gl_out[gl_InvocationID].gl_Position =
+        gl_in[gl_InvocationID].gl_Position;
+
+    // Outer tessellation levels drive how many
+    // isolines and segments the TES will generate.
+    gl_TessLevelOuter[0] = float(NumSegments);
+    gl_TessLevelOuter[1] = float(NumStrips);
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">beziertes.glsl — curve tessellation evaluation shader</span>
+        <pre><code class="language-glsl">#version 410 core
+layout(isolines) in;
+uniform mat4 model, view, projection;
+
+// Recursive de Casteljau evaluation at parameter u.
+vec3 decasteljau(float u,
+                 vec3 p0, vec3 p1, vec3 p2, vec3 p3) {
+    vec3 a = mix(p0, p1, u);
+    vec3 b = mix(p1, p2, u);
+    vec3 c = mix(p2, p3, u);
+    return mix(mix(a, b, u), mix(b, c, u), u);
+}
+
+void main() {
+    float u = gl_TessCoord.x;
+    vec3 p0 = gl_in[0].gl_Position.xyz;
+    vec3 p1 = gl_in[1].gl_Position.xyz;
+    vec3 p2 = gl_in[2].gl_Position.xyz;
+    vec3 p3 = gl_in[3].gl_Position.xyz;
+    gl_Position = projection * view * model *
+                  vec4(decasteljau(u, p0, p1, p2, p3), 1.0);
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — splineEditor (curve scene)</span>
+        <pre><code class="language-cpp">// Click anywhere on the view plane to place a control point.
+// Every 4 points can be committed into a SplineCurve patch.
+// Dragging any point live-updates the curve via the GPU.
+void splineEditor(/* shaders, renderer, camera, picker ... */) {
+    // Click → ray-plane intersection → place sphere control point.
+    picker.setClickCustomization([&](double mx, double my) {
+        Ray ray = MousePicker::computeMouseRay(mx, my);
+        Plane plane(camera.getDirection(), glm::vec3(0.f));
+        glm::vec3 pos = vector::rayPlaneIntersection(plane, ray);
+
+        auto cp = SphereBuilder::getInstance()
+                      ->withColour(glm::vec3(1.f)).build();
+        cp->setModelingTransform(
+            glm::translate(glm::mat4(1.f), pos) *
+            glm::scale(glm::mat4(1.f), glm::vec3(.1f)));
+        cp->setOnClick([&](auto target) {
+            MeshDragger::registerMousePositionCallback(window, target);
+        });
+        controlPoints.push_back(cp);
+        renderer.addMesh(cp);
+    });
+
+    // Commit icon: every 4 control points → one SplineCurve.
+    // Drag callbacks update the matching control point in the
+    // curve's VBO immediately via updateLocation().
+    onCommit([&] {
+        if (controlPoints.size() % 4 != 0) return;
+        auto spline = std::make_shared&lt;SplineCurve&gt;(
+            controlPoints[n*4+0]-&gt;getPosition(),
+            controlPoints[n*4+1]-&gt;getPosition(),
+            controlPoints[n*4+2]-&gt;getPosition(),
+            controlPoints[n*4+3]-&gt;getPosition());
+
+        for (auto cp : controlPoints) {
+            cp->setOnMouseDrag([&](auto target) {
+                for (int j = 0; j &lt; splines.size(); ++j) {
+                    for (int i = 0; i &lt; 4; ++i) {
+                        if (splines[j].cp[i].get() ==
+                                target.lock().get()) {
+                            splines[j].curve-&gt;updateLocation(
+                                i, target.lock()-&gt;getPosition());
+                        }
+                    }
+                }
+            });
+        }
+        renderer.addMesh(spline, &splineCurveProgram);
+        ++n;
+    });
+
+    // Save icon: serialises bezier paths to a .lbp font file,
+    // then reloads the glyph and returns to the font menu.
+    onSave([&] {
+        std::ofstream of(getFontDirectory() + "/" + outFileName);
+        of &lt;&lt; "paths:\n";
+        for (auto&amp; path : bezierPaths) {
+            of &lt;&lt; "\tpath:\n";
+            for (auto&amp; seg : path)
+                for (auto&amp; p : seg)
+                    of &lt;&lt; "\t\t\t" &lt;&lt; p.x &lt;&lt; " " &lt;&lt; p.y &lt;&lt; " " &lt;&lt; p.z &lt;&lt; "\n";
+        }
+        FontLoader::reloadGlyph(getFontDirectory(), outFileName, fontManager);
+    });
+}</code></pre>
+      </div>
+
+      <h3>Bézier Surfaces</h3>
+
+      <div class="code-block">
+        <span class="code-label">spline.h — SplineSurface (bicubic Bézier patch)</span>
+        <pre><code class="language-cpp">// A 4×4 bicubic Bézier patch — 16 control points as
+// a single GL_PATCHES draw call. The TES evaluates the
+// surface in (u, v) space and computes analytic normals
+// from the Bernstein basis partial derivatives.
+class SplineSurface : public Shape {
+    unsigned int VAO, VBO;
+    float vertices[48]{};   // 16 × vec3 control points
+
+public:
+    SplineSurface(std::vector&lt;glm::vec3&gt; controlPoints);
+
+    void updateLocation(int i, glm::vec3 newPosition);
+
+    void render(ShaderProgram shaderProgram) override {
+        shaderProgram.setInt("TessLevel", 5);
+        glBindVertexArray(VAO);
+        glPatchParameteri(GL_PATCH_VERTICES, 16);
+        glDrawArrays(GL_PATCHES, 0, 16);
+    }
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">beziersurfacetes.glsl — surface tessellation evaluation shader</span>
+        <pre><code class="language-glsl">#version 410 core
+layout(quads) in;
+out vec4 gsNormal;    // surface normal → geometry shader
+out vec4 gsPosition;  // world-space position → fragment shader
+uniform mat4 model, view, projection;
+
+// Bernstein basis functions and their derivatives for
+// analytic normal computation via the cross product of
+// the surface partial derivatives ∂S/∂u × ∂S/∂v.
+void basisFunctions(out float[4] b, out float[4] db, float t) {
+    float t1 = 1.0 - t;
+    b[0]  =  t1*t1*t1;        db[0] = -3.0*t1*t1;
+    b[1]  =  3.0*t1*t1*t;     db[1] =  3.0*t1*t1 - 6.0*t*t1;
+    b[2]  =  3.0*t1*t*t;      db[2] =  6.0*t*t1  - 3.0*t*t;
+    b[3]  =  t*t*t;            db[3] =  3.0*t*t;
+}
+
+vec3 decasteljau(float u, vec3 p0, vec3 p1, vec3 p2, vec3 p3) {
+    vec3 a = mix(p0,p1,u); vec3 b = mix(p1,p2,u); vec3 c = mix(p2,p3,u);
+    return mix(mix(a,b,u), mix(b,c,u), u);
+}
+
+void main() {
+    float u = gl_TessCoord.x, v = gl_TessCoord.y;
+
+    // Interpolate the 4×4 grid in u, then in v via de Casteljau.
+    vec3 i0 = decasteljau(u, gl_in[0].gl_Position.xyz,  gl_in[1].gl_Position.xyz,
+                              gl_in[2].gl_Position.xyz,  gl_in[3].gl_Position.xyz);
+    vec3 i1 = decasteljau(u, gl_in[4].gl_Position.xyz,  gl_in[5].gl_Position.xyz,
+                              gl_in[6].gl_Position.xyz,  gl_in[7].gl_Position.xyz);
+    vec3 i2 = decasteljau(u, gl_in[8].gl_Position.xyz,  gl_in[9].gl_Position.xyz,
+                              gl_in[10].gl_Position.xyz, gl_in[11].gl_Position.xyz);
+    vec3 i3 = decasteljau(u, gl_in[12].gl_Position.xyz, gl_in[13].gl_Position.xyz,
+                              gl_in[14].gl_Position.xyz, gl_in[15].gl_Position.xyz);
+
+    // Bernstein basis for analytic partials → surface normal.
+    float bu[4], bv[4], dbu[4], dbv[4];
+    basisFunctions(bu, dbu, u);
+    basisFunctions(bv, dbv, v);
+
+    // Surface point via tensor-product Bernstein sum.
+    gsPosition = /* Σ b_i(u) * b_j(v) * p_ij */ ...;
+
+    // Analytic normal: cross product of ∂S/∂u and ∂S/∂v.
+    vec4 du = /* Σ db_i(u) * b_j(v) * p_ij */ ...;
+    vec4 dv = /* Σ b_i(u) * db_j(v) * p_ij */ ...;
+    vec3 n   = normalize(cross(dv.xyz, du.xyz));
+
+    gl_Position = view * model * gsPosition;
+    gsNormal    = normalize(transpose(inverse(model)) * vec4(n, 0.0));
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">addnormalgs.glsl — geometry shader (surface normals)</span>
+        <pre><code class="language-glsl">#version 410 core
+
+// Receives triangles from the TES; emits a small
+// arrow glyph per vertex to visualise surface normals.
+layout(triangles) in;
+layout(line_strip, max_vertices = 6) out;
+
+in vec4 gsPosition[];
+in vec4 gsNormal[];
+uniform mat4 projection;
+
+void GenerateLine(int index) {
+    vec4 dir = gsNormal[index] - gl_in[index].gl_Position;
+
+    // Base of the normal arrow.
+    gl_Position = projection * gl_in[index].gl_Position;
+    EmitVertex();
+
+    // Tip of the arrow shaft.
+    gl_Position = projection * (gl_in[index].gl_Position
+                              + gsNormal[index]);
+    EmitVertex();
+
+    // Small crossbar to make it readable as an arrow.
+    gl_Position = projection * (gl_in[index].gl_Position
+                              + gsNormal[index]
+                              + vec4(0.1 * dir.x, 0.0, 0.0, 0.0));
+    EmitVertex();
+    gl_Position = projection * (gl_in[index].gl_Position
+                              + gsNormal[index]
+                              + vec4(0.0, 0.1 * dir.y, 0.0, 0.0));
+    EmitVertex();
+    gl_Position = projection * (gl_in[index].gl_Position
+                              + gsNormal[index]
+                              + vec4(-0.1 * dir.x, 0.0, 0.0, 0.0));
+    EmitVertex();
+    gl_Position = projection * (gl_in[index].gl_Position
+                              + gsNormal[index]);
+    EmitVertex();
+
+    EndPrimitive();
+}
+
+void main() {
+    GenerateLine(0);
+    GenerateLine(1);
+    GenerateLine(2);
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — bptInterpreter (surface scene)</span>
+        <pre><code class="language-cpp">// Loads a .bpt (bicubic patch) file and renders each patch
+// as a draggable SplineSurface. Two render passes: one for
+// the shaded surface, one for the analytic surface normals.
+void bptInterpreter(GLFWwindow* window,
+                    std::vector&lt;std::shared_ptr&lt;Shape&gt;&gt;&amp; controlPoints,
+                    SplineShapeRelation&amp; splineSurfaceContainer) {
+    ShaderProgram splineSurfaceProgram;
+    splineSurfaceProgram.createShaderProgram(
+        "passthroughvs.glsl", "splinesurfacetcs.glsl",
+        "beziersurfacetes.glsl", "fragmentshader.glsl",
+        "passthroughgs.glsl");
+
+    ShaderProgram splineSurfaceNormalProgram;
+    splineSurfaceNormalProgram.createShaderProgram(
+        "passthroughvs.glsl", "splinesurfacetcs.glsl",
+        "beziersurfacetes.glsl", "lightsourceshader.glsl",
+        "addnormalgs.glsl");
+
+    // Parse .bpt: first line is surface count; each surface is
+    // a header line followed by 16 lines of "x y z" control points.
+    std::ifstream myfile("utah_teaspoon.bpt");
+    int nSurfaces = std::stoi(line);
+    for (int i = 0; i &lt; nSurfaces; ++i) {
+        for (int j = 0; j &lt; 16; ++j) {
+            // build a draggable cube control point at each position
+            std::shared_ptr&lt;Shape&gt; cp =
+                CubeBuilder().withColour(glm::vec3(1.f, 0.f, 0.f)).build();
+            cp-&gt;setModelingTransform(
+                glm::scale(glm::mat4(1.f), glm::vec3(.1f)));
+            cp-&gt;updateModellingTransform(
+                glm::translate(glm::mat4(1.f),
+                               glm::vec3(pos[0], pos[1], pos[2])));
+            cp-&gt;setOnClick([&amp;](std::weak_ptr&lt;Shape&gt; target) {
+                MeshDragger::registerMousePositionCallback(window, target);
+            });
+            controlPoints.push_back(cp);
+            splineSurfaceContainer.controlPoints.push_back(cp);
+        }
+        // Collect this patch's 16 positions and build a SplineSurface.
+        std::vector&lt;glm::vec3&gt; locations{};
+        for (int j = i*16; j &lt; i*16 + 16; ++j)
+            locations.push_back(controlPoints[j]-&gt;getPosition());
+        auto surface = std::make_shared&lt;SplineSurface&gt;(locations);
+        surface-&gt;setColour(glm::vec3(1.f));
+        splineSurfaceContainer.splines.push_back(surface);
+    }
+
+    // SplineSurfaceBundle batches all patches into one draw call.
+    auto bundle = std::make_shared&lt;SplineSurfaceBundle&gt;(
+        splineSurfaceContainer.splines);
+    renderer.addMesh(bundle, &amp;splineSurfaceProgram);
+    renderer.addMesh(bundle-&gt;clone(), &amp;splineSurfaceNormalProgram);
+
+    // Drag callback: find which patch owns the moved control point
+    // and call updateLocation() on that SplineSurface.
+    for (auto cp : controlPoints) {
+        renderer.addMesh(cp);
+        cp-&gt;setOnMouseDrag([&amp;](std::weak_ptr&lt;Shape&gt; target) {
+            for (int j = 0; j &lt; splineSurfaceContainer.splines.size(); ++j)
+                for (int i = 0; i &lt; 16; ++i)
+                    if (splineSurfaceContainer.controlPoints[j*16+i].get()
+                            == target.lock().get())
+                        std::dynamic_pointer_cast&lt;SplineSurface&gt;(
+                            splineSurfaceContainer.splines[j])
+                            -&gt;updateLocation(i, target.lock()-&gt;getPosition());
+        });
+    }
+
+    Camera camera(glm::vec3(0.f, 10.f, 35.f), glm::vec3(0.f));
+    camera.enableFreeCameraMovement(window);
+    Arcball arcball(&amp;camera);
+    MousePicker picker(&amp;renderer, &amp;camera, &amp;theScene, [&amp;](double x, double y) {
+        arcball.registerRotationCallback(window, x, y);
+    });
+    picker.enable(window);
+    renderer.buildandrender(window, &amp;camera, &amp;theScene);
+}</code></pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    hljs.highlightAll();
+    const v = document.getElementById('spline-video');
+    v.addEventListener('loadedmetadata', () => { v.playbackRate = 2; });
+    const v2 = document.getElementById('bpt-video');
+    v2.addEventListener('loadedmetadata', () => { v2.playbackRate = 2; });
+  </script>
+  <script src="background.js"></script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

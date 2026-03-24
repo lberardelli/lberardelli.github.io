@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Particle System — Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <style>
+    body { overflow: hidden; }
+
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    .detail-left > * { position: relative; z-index: 1; }
+
+    .detail-left {
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding: 2rem;
+      overflow-y: auto;
+      border-right: 1px solid #2a2a2a;
+    }
+
+    .detail-left h2 {
+      font-family: var(--serif);
+      color: var(--text);
+      font-size: 1.4rem;
+      margin: 0 0 0.25rem 0;
+    }
+
+    .detail-left p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .detail-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--border);
+      border: 1px solid #333;
+    }
+
+    .detail-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .back-link {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: inline-block;
+      margin-bottom: 0.5rem;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    .detail-right {
+      background: transparent;
+      overflow-y: auto;
+      padding: 2rem;
+    }
+
+    .detail-right h3 {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin: 0 0 1rem 0;
+    }
+
+    .code-block {
+      margin-bottom: 2.5rem;
+    }
+
+    .code-block .code-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    pre code.hljs {
+      background: #141414;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="detail-layout">
+
+    <div class="detail-left">
+      <div>
+        <a class="back-link" href="index.html">← Back</a>
+        <h2>Particle System</h2>
+        <p>A CPU-based physics engine built into the Polydeukes framework. Forces are pluggable callbacks — any lambda matching the tensor signature can be registered on a particle. Built-in forces: gravity, Hooke's law spring, and velocity-dependent drag. Integration is velocity Verlet with per-frame AABB collision detection against all other scene particles.</p>
+      </div>
+
+      <div class="detail-video">
+        <video id="physics-video" autoplay muted loop playsinline>
+          <source src="physics_playground.mp4" type="video/mp4">
+        </video>
+      </div>
+    </div>
+
+    <div class="detail-right">
+      <h3>Renderable &amp; Clickable Ontology</h3>
+
+      <div class="code-block">
+        <span class="code-label">clickable.h — Clickable&lt;T&gt; (event mixin)</span>
+        <pre><code class="language-cpp">// CRTP mixin — any class that extends Clickable&lt;T&gt; gets
+// the full set of mouse event callbacks for free.
+// Callbacks default to no-ops so subclasses only override
+// what they need.
+template &lt;typename T&gt;
+class Clickable {
+protected:
+    std::function&lt;void(std::weak_ptr&lt;T&gt;, glm::vec3)&gt; clickCallback
+        = [](std::weak_ptr&lt;T&gt;, glm::vec3){};
+    std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; hoverCallback      = [](std::weak_ptr&lt;T&gt;){};
+    std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; offHoverCallback   = [](std::weak_ptr&lt;T&gt;){};
+    std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; onMouseUpCallback  = [](std::weak_ptr&lt;T&gt;){};
+    std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; onMouseDragCallback= [](std::weak_ptr&lt;T&gt;){};
+    std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; rightClickCallback = [](std::weak_ptr&lt;T&gt;){};
+    std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; rightClickUpCallback=[](std::weak_ptr&lt;T&gt;){};
+
+public:
+    virtual void setOnClick(std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; cb) {
+        clickCallback = std::bind(cb, std::placeholders::_1);
+    }
+    virtual void setOnClick(std::function&lt;void(std::weak_ptr&lt;T&gt;, glm::vec3)&gt; cb) {
+        clickCallback = cb;
+    }
+    virtual void setOnHover(std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; cb)      { hoverCallback = cb; }
+    virtual void setOffHover(std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; cb)     { offHoverCallback = cb; }
+    virtual void setOnMouseUp(std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; cb)    { onMouseUpCallback = cb; }
+    virtual void setOnMouseDrag(std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; cb)  { onMouseDragCallback = cb; }
+    virtual void setOnRightClick(std::function&lt;void(std::weak_ptr&lt;T&gt;)&gt; cb) { rightClickCallback = cb; }
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">shape.h — Shape (base renderable)</span>
+        <pre><code class="language-cpp">// Every renderable object in the framework. Owns a Mesh,
+// a modelling transform, a colour, and an optional texture.
+// Extends Clickable&lt;Shape&gt; — the MousePicker dispatches
+// click/hover/drag events by AABB ray-test against the scene.
+class Shape : public Clickable&lt;Shape&gt; {
+protected:
+    Mesh mesh;
+    glm::mat4 modellingTransform = glm::mat4(1.0f);
+    glm::vec3 colour = glm::vec3(1.0f);
+    unsigned int texture = 0;
+
+public:
+    virtual void render(ShaderProgram shaderProgram) = 0;
+    virtual std::shared_ptr&lt;Shape&gt; clone() = 0;
+
+    // Position is extracted from the modelling transform —
+    // there is no separate position member.
+    virtual glm::vec3 getPosition() const {
+        glm::vec4 tmp = modellingTransform * glm::vec4(0.f, 0.f, 0.f, 1.f);
+        return glm::vec3(tmp);
+    }
+
+    // setModelingTransform replaces; updateModellingTransform
+    // composes on the left (pre-multiplies).
+    virtual void setModelingTransform(glm::mat4&amp;&amp; transform);
+    virtual void updateModellingTransform(glm::mat4&amp;&amp; transform);
+    virtual void translate(glm::mat4&amp; translation);
+
+    // AABB: walks the mesh vertex positions and returns
+    // [min corner, max corner] in world space.
+    virtual std::vector&lt;glm::vec3&gt; getAABB();
+    static  std::vector&lt;glm::vec3&gt; computeAABB(std::vector&lt;glm::vec3&gt;&amp; positions);
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">shape.h — ShapeBuilder (fluent builder)</span>
+        <pre><code class="language-cpp">// Fluent builder base — concrete subclasses (CubeBuilder,
+// SphereBuilder, SquareBuilder …) inherit all wiring methods
+// and only override build() to supply the right mesh.
+class ShapeBuilder {
+protected:
+    std::shared_ptr&lt;Shape&gt; shape{};
+public:
+    ShapeBuilder&amp; withColour(glm::vec3&amp;&amp; colour)   { shape-&gt;colour = colour;  return *this; }
+    ShapeBuilder&amp; withPosition(glm::vec3&amp;&amp; pos)    { shape-&gt;setModelingTransform(glm::translate(glm::mat4(1.f), pos)); return *this; }
+    ShapeBuilder&amp; withTexture(std::string&amp;&amp; path)  { shape-&gt;texture = texture::generateTexture(path); return *this; }
+
+    ShapeBuilder&amp; withOnClickCallback(std::function&lt;void(std::weak_ptr&lt;Shape&gt;)&gt; cb)    { shape-&gt;setOnClick(cb);    return *this; }
+    ShapeBuilder&amp; withOnHoverCallback(std::function&lt;void(std::weak_ptr&lt;Shape&gt;)&gt; cb)    { shape-&gt;setOnHover(cb);    return *this; }
+    ShapeBuilder&amp; withOffHoverCallback(std::function&lt;void(std::weak_ptr&lt;Shape&gt;)&gt; cb)   { shape-&gt;setOffHover(cb);   return *this; }
+    ShapeBuilder&amp; withOnMouseUpCallback(std::function&lt;void(std::weak_ptr&lt;Shape&gt;)&gt; cb)  { shape-&gt;setOnMouseUp(cb);  return *this; }
+    ShapeBuilder&amp; withOnRightClickCallback(std::function&lt;void(std::weak_ptr&lt;Shape&gt;)&gt; cb){ shape-&gt;setOnRightClick(cb); return *this; }
+
+    virtual std::shared_ptr&lt;Shape&gt; build() = 0;
+};</code></pre>
+      </div>
+
+      <h3>Scene Graph</h3>
+
+      <div class="code-block">
+        <span class="code-label">Scene.h — SceneList (composite Shape)</span>
+        <pre><code class="language-cpp">// A linked-list composite — SceneList is itself a Shape,
+// so it can be nested, cloned, and passed to addParticle
+// exactly like any primitive. Transform operations propagate
+// down to every child node.
+class SceneListNode {
+public:
+    std::shared_ptr&lt;Shape&gt; data;
+    SceneListNode* next = nullptr;
+
+    // Deep-clone constructor: clones the Shape and recurses.
+    SceneListNode(SceneListNode&amp; that) {
+        data = that.data-&gt;clone();
+        if (that.next) next = new SceneListNode(*that.next);
+    }
+};
+
+class SceneList : public Shape {
+    SceneListNode* head = nullptr;
+public:
+    void addShape(std::shared_ptr&lt;Shape&gt; shape);
+    void addShapes(std::vector&lt;std::shared_ptr&lt;Shape&gt;&gt;&amp;&amp; shapes);
+
+    // Translates the composite's own transform AND every child.
+    void translate(glm::mat4&amp; translation) override {
+        Shape::translate(translation);
+        for (SceneListNode* cur = head; cur; cur = cur-&gt;next)
+            cur-&gt;data-&gt;translate(translation);
+    }
+
+    // AABB: union of all child vertex positions.
+    std::vector&lt;glm::vec3&gt; getAABB() override {
+        std::vector&lt;glm::vec3&gt; all = getPositions();
+        return Shape::computeAABB(all);
+    }
+
+    // clone() deep-copies the entire linked list via
+    // SceneListNode's copy constructor.
+    std::shared_ptr&lt;Shape&gt; clone() override {
+        auto copy = std::make_shared&lt;SceneList&gt;(*this);
+        copy-&gt;referenceToThis = copy;
+        return copy;
+    }
+};</code></pre>
+      </div>
+
+      <h3>Physics Engine</h3>
+
+      <div class="code-block">
+        <span class="code-label">particle.h — Particle (velocity Verlet integrator)</span>
+        <pre><code class="language-cpp">// Wraps any Shape in a physics body.
+// Forces are injected as "tensor" callbacks —
+// any callable matching void(Particle&amp;, float dt) works.
+class Particle {
+    std::shared_ptr&lt;Shape&gt; shape;
+    float inverse_mass;                  // 0 = immovable static body
+    glm::vec3 velocity = glm::vec3(0.f);
+    glm::vec3 force    = glm::vec3(0.f); // accumulates each frame, reset after integrate
+    std::vector&lt;std::function&lt;void(Particle&amp;, float dt)&gt;&gt; tensors{};
+
+public:
+    Particle(std::shared_ptr&lt;Shape&gt; shape, float inverse_mass);
+    Particle(std::shared_ptr&lt;Shape&gt; shape, float inverse_mass, glm::vec3 velocity);
+
+    void addTensor(std::function&lt;void(Particle&amp;, float dt)&gt; tensor) {
+        tensors.push_back(tensor);
+    }
+
+    // Per-frame integration: accumulate forces → integrate velocity →
+    // integrate position → clear force accumulator.
+    void update(float dt) {
+        for (auto&amp; tensor : tensors) tensor(*this, dt);
+        velocity += force * inverse_mass * dt;
+        glm::vec3 dp = velocity * dt;
+        shape-&gt;translate(dp);
+        force = glm::vec3(0.f);
+    }
+
+    void basicCollision() {
+        velocity.y *= -1.f;   // simple AABB bounce: reflect Y component
+    }
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">particle.h — Gravity, Spring, Drag (force generators)</span>
+        <pre><code class="language-cpp">// Constant downward acceleration — registered as a tensor
+// on any particle that should fall.
+class Gravity {
+public:
+    static void update(Particle&amp; p, float dt) {
+        glm::vec3 f(0.f, -30.f, 0.f);
+        p.updateForce(f);
+    }
+};
+
+// Hooke's law spring anchored at a fixed world position.
+// Also drives a coil Shape (scales/orients a cube mesh
+// between the anchor and the particle each frame).
+class Spring {
+    float springConstant, restingLength;
+    glm::vec3 initialPosition;
+    std::shared_ptr&lt;Shape&gt; coilShape;
+public:
+    void update(Particle&amp; p, float dt) {
+        glm::vec3 delta = p.getPosition() - initialPosition;
+        float magnitude = -springConstant * (glm::length(delta) - restingLength);
+        coilShape-&gt;setModelingTransform(
+            vector::scaleGeometryBetweenTwoPointsStretch(
+                p.getPosition(), initialPosition));
+        glm::vec3 f = glm::normalize(delta) * magnitude;
+        p.updateForce(f);
+    }
+};
+
+// Velocity-squared drag: f = -(k1*|v| + k2*|v|²) * v̂
+// Prevents the spring system from gaining energy over time.
+class Drag {
+    float k1, k2;
+public:
+    void update(Particle&amp; p, float dt) {
+        glm::vec3 v = p.getVelocity();
+        float speed = glm::length(v);
+        if (speed &lt; 0.01f) return;
+        float magnitude = -(k1 * speed + k2 * speed * speed);
+        p.updateForce(glm::normalize(v) * magnitude);
+    }
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">renderer.h — render loop (collision + integration)</span>
+        <pre><code class="language-cpp">// Each frame: render all shapes, run AABB collision detection
+// over all particle pairs, integrate each particle, then
+// evict any that have wandered outside the world boundary.
+void buildandrender(GLFWwindow* window, Camera* camera, Scene* theScene) {
+    while (!glfwWindowShouldClose(window)) {
+        preRenderCustomization();
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        view = camera-&gt;viewingTransformation();
+
+        // Render pass: bind each shape's shader program and draw.
+        for (RenderPackage&amp; pkg : instructions) {
+            for (auto* prog : pkg.programs) {
+                prog-&gt;bind();
+                prog-&gt;setMat4("view", view);
+                prog-&gt;setMat4("projection", projection);
+                prog-&gt;setVec3("lightPosition", light.position);
+            }
+            pkg.programs[0]-&gt;bind();
+            pkg.shape-&gt;render(*pkg.programs[0]);
+        }
+
+        // O(n²) AABB broadphase — adequate for small particle counts.
+        for (int i = 0; i &lt; particles.size(); ++i)
+            for (int j = i; j &lt; particles.size(); ++j)
+                if (areColliding(particles[i].getShape()-&gt;getAABB(),
+                                 particles[j].getShape()-&gt;getAABB())) {
+                    particles[i].basicCollision();
+                    particles[j].basicCollision();
+                }
+
+        // Integrate all particles at fixed 60 Hz timestep.
+        for (Particle&amp; p : particles) p.update(1.f / 60.f);
+
+        // Evict out-of-bounds particles.
+        for (auto it = particles.begin(); it != particles.end(); )
+            isOutsideBoundary(*it) ? removeShape(it-&gt;getShape()) : ++it;
+
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    }
+}</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — renderBasicPhysicsPlayground (scene setup)</span>
+        <pre><code class="language-cpp">void renderBasicPhysicsPlayground(GLFWwindow* window) {
+    // Two springs: one anchored to a ceiling panel,
+    // one anchored at a fixed world point.
+    std::shared_ptr&lt;Shape&gt; springCoil     = CubeBuilder().build();
+    std::shared_ptr&lt;Shape&gt; springCoilCopy = springCoil-&gt;clone();
+    Spring spring        = Spring(0.9f, 2,  glm::vec3(3.f, 3.f, 0.f),   springCoil);
+    Spring cielingSpring = Spring(0.9f, 1,  glm::vec3(10.f, 10.f, 0.f), springCoilCopy);
+    Drag   drag          = Drag(0.1f, 0.1f);
+
+    // SceneList composites: a cube + axes marker grouped together,
+    // then nested into a parent SceneList used as the spring bob.
+    SceneListBuilder builder = SceneListBuilder();
+    builder.withOnHoverCallback([](std::weak_ptr&lt;Shape&gt; s) {
+        s.lock()-&gt;setColour(glm::vec3(1.f, 0.53f, 0.3f));
+    }).withOffHoverCallback([](std::weak_ptr&lt;Shape&gt; s) {
+        s.lock()-&gt;setColour(glm::vec3(1.f));
+    });
+    auto subGraph = builder.build();
+    static_cast&lt;SceneList*&gt;(subGraph.get())-&gt;addShapes({
+        cube-&gt;clone(), AxiesBuilder().build()
+    });
+
+    auto springEndSprite = std::dynamic_pointer_cast&lt;SceneList&gt;(builder.build());
+    springEndSprite-&gt;addShapes({ otherGraph, subGraph });
+    springEndSprite-&gt;setOnClick([&amp;](std::weak_ptr&lt;Shape&gt; s) {
+        MeshDragger::registerMousePositionCallback(window, s);
+    });
+
+    // Static bodies (inverse_mass = 0) for floor, walls, ceiling.
+    renderer.addParticle(Particle(cieling,       0));
+    renderer.addParticle(Particle(platformGraph, 0));
+    renderer.addParticle(Particle(secondFloor,   0), &amp;gridProgram);
+
+    // Dynamic bodies: spring bob chain.
+    // cielingSpring pulls springEnd up; gravity + spring pulls springHead down.
+    Particle springEnd(springEndSprite-&gt;clone(), 0.3333f);
+    springEnd.addTensor(std::bind(&amp;Spring::update, &amp;cielingSpring,
+                                  std::placeholders::_1, std::placeholders::_2));
+    renderer.addParticle(springEnd);
+
+    Particle springHead(springEndSprite-&gt;clone(), 0.10f);
+    springHead.addTensor(std::bind(&amp;Spring::update, &amp;spring,
+                                   std::placeholders::_1, std::placeholders::_2));
+    springHead.addTensor(&amp;Gravity::update);
+    renderer.addParticle(springHead);
+
+    // Free-falling pellet with gravity + drag.
+    Particle pellet(SphereBuilder::getInstance()-&gt;withOnClickCallback([&amp;](auto t) {
+        MeshDragger::registerMousePositionCallback(window, t);
+    }).build(), 0.10f);
+    pellet.addTensor(&amp;Gravity::update);
+    pellet.addTensor(std::bind(&amp;Drag::update, &amp;drag,
+                               std::placeholders::_1, std::placeholders::_2));
+    renderer.addParticle(pellet);
+
+    renderer.buildandrender(window, &amp;camera, &amp;theScene);
+}</code></pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    hljs.highlightAll();
+    const v = document.getElementById('physics-video');
+    v.addEventListener('loadedmetadata', () => { v.playbackRate = 2; });
+  </script>
+  <script src="background.js"></script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

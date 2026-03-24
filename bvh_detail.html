@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BVH Motion Capture Interpreter — Lawrence Berardelli</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css" />
+  <style>
+    body { overflow: hidden; }
+
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      height: 100vh;
+      gap: 0;
+    }
+
+    .detail-left > * { position: relative; z-index: 1; }
+
+    .detail-left {
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      padding: 2rem;
+      overflow-y: auto;
+      border-right: 1px solid #2a2a2a;
+    }
+
+    .detail-left h2 {
+      font-family: var(--serif);
+      color: var(--text);
+      font-size: 1.4rem;
+      margin: 0 0 0.25rem 0;
+    }
+
+    .detail-left p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .detail-video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: var(--border);
+      border: 1px solid #333;
+    }
+
+    .detail-video video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .back-link {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: inline-block;
+      margin-bottom: 0.5rem;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    .detail-right {
+      background: transparent;
+      overflow-y: auto;
+      padding: 2rem;
+    }
+
+    .detail-right h3 {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin: 0 0 1rem 0;
+    }
+
+    .code-block {
+      margin-bottom: 2.5rem;
+    }
+
+    .code-block .code-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      margin-bottom: 0.4rem;
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+      font-size: 0.78rem;
+      line-height: 1.55;
+    }
+
+    pre code.hljs {
+      background: #141414;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bg"></canvas>
+
+  <div class="detail-layout">
+
+    <div class="detail-left">
+      <div>
+        <a class="back-link" href="index.html">← Back</a>
+        <h2>BVH Motion Capture Interpreter</h2>
+        <p>A parser and real-time playback system for the BVH (Biovision Hierarchy) motion capture format. The HIERARCHY section is parsed into a recursive SceneGraphNode tree; the MOTION section distributes per-frame translation and rotation data down to each joint. At render time the tree is traversed depth-first, accumulating transforms and applying all six Euler angle orderings as specified per joint.</p>
+      </div>
+
+      <div class="detail-video">
+        <video id="bvh-thief-video" autoplay muted loop playsinline>
+          <source src="bvh_thief.mp4" type="video/mp4">
+        </video>
+      </div>
+
+      <div class="detail-video">
+        <video id="bvh-video" autoplay muted loop playsinline>
+          <source src="bvh_interpreter.mp4" type="video/mp4">
+        </video>
+      </div>
+    </div>
+
+    <div class="detail-right">
+      <h3>Joint Hierarchy</h3>
+
+      <div class="code-block">
+        <span class="code-label">Scene.h — SceneGraphNode (recursive joint)</span>
+        <pre><code class="language-cpp">// Each node owns a joint sphere and an inter-joint bone segment.
+// The constructor recurses into child JOINTs as they appear in
+// the BVH stream, building the skeleton tree in one pass.
+class SceneGraphNode {
+    std::vector&lt;SceneGraphNode*&gt; children{};
+    std::vector&lt;glm::vec3&gt; localOffsets{};  // one entry per frame (translation)
+    std::vector&lt;glm::vec3&gt; rotations{};     // one entry per frame (Euler angles)
+    std::string rotationOrder{};             // e.g. "zxy" — read from CHANNELS
+    std::string translationOrder{};
+    std::vector&lt;std::string&gt; channels{};
+    std::shared_ptr&lt;Shape&gt; data;             // joint sphere
+    std::shared_ptr&lt;Shape&gt; interGeometry{}; // bone connecting this joint to parent
+    SceneGraphNode* parent{};
+
+public:
+    SceneGraphNode(std::ifstream&amp; stream, std::string name, SceneGraphNode* parent = nullptr) {
+        data         = SphereBuilder::getInstance()-&gt;build();
+        interGeometry= SphereBuilder::getInstance()-&gt;build();
+
+        std::string line{};
+        while (std::getline(stream, line)) {
+            if (line.find("JOINT") != std::string::npos) {
+                // Recurse — child constructor reads until its own '}'.
+                std::string childName = line.substr(line.find("JOINT") + 5);
+                children.push_back(new SceneGraphNode(stream, childName, this));
+            }
+            else if (line.find("End") != std::string::npos) {
+                children.push_back(new SceneGraphNode(stream, "End Site", this));
+            }
+            else if (line.find("OFFSET") != std::string::npos) {
+                // Rest pose offset — replicated as frame 0 for joints
+                // that have no per-frame translation channel.
+                glm::vec3 offset = parseVec3(line);
+                localOffsets.push_back(offset);
+                rotations.push_back(glm::vec3(0.f));
+            }
+            else if (line.find("CHANNELS") != std::string::npos) {
+                // Reads channel count and names; builds rotationOrder
+                // and translationOrder strings (e.g. "zxy") from them.
+                parseChannels(line);
+            }
+            else if (line.find("}") != std::string::npos) {
+                return; // end of this joint's block
+            }
+        }
+    }
+};</code></pre>
+      </div>
+
+      <div class="code-block">
+        <span class="code-label">Scene.h — SceneGraphNode::render (all six Euler orderings)</span>
+        <pre><code class="language-cpp">// Depth-first traversal. Each node applies its per-frame
+// rotation (in the joint's declared Euler order) on top of
+// the accumulated parent transform, then recurses into children.
+void render(ShaderProgram program, glm::mat4 accumulated, int frame) {
+    if (name == "End Site") return;
+
+    glm::mat4 rot{};
+    float rx = rotations[frame].x, ry = rotations[frame].y, rz = rotations[frame].z;
+    glm::mat4 Rx = glm::rotate(glm::mat4(1.f), glm::radians(rx), glm::vec3(1,0,0));
+    glm::mat4 Ry = glm::rotate(glm::mat4(1.f), glm::radians(ry), glm::vec3(0,1,0));
+    glm::mat4 Rz = glm::rotate(glm::mat4(1.f), glm::radians(rz), glm::vec3(0,0,1));
+
+    // All six orderings supported — selected per joint from the
+    // CHANNELS declaration in the BVH HIERARCHY section.
+    if      (rotationOrder == "xyz") rot = Rx * Ry * Rz;
+    else if (rotationOrder == "xzy") rot = Rx * Rz * Ry;
+    else if (rotationOrder == "yxz") rot = Ry * Rx * Rz;
+    else if (rotationOrder == "yzx") rot = Ry * Rz * Rx;
+    else if (rotationOrder == "zxy") rot = Rz * Rx * Ry;
+    else if (rotationOrder == "zyx") rot = Rz * Ry * Rx;
+
+    glm::mat4 local = accumulated
+        * glm::translate(glm::mat4(1.f), localOffsets[frame])
+        * rot;
+
+    data-&gt;setModelingTransform(local * glm::scale(glm::mat4(1.f), glm::vec3(0.2f)));
+
+    // Bone: a stretched primitive scaled to span this joint
+    // and its parent in world space each frame.
+    if (parent) {
+        interGeometry-&gt;setModelingTransform(
+            vector::scaleGeometryBetweenTwoPointsTransformation(
+                data-&gt;getPosition(), parent-&gt;data-&gt;getPosition()));
+        interGeometry-&gt;render(program);
+    }
+    data-&gt;render(program);
+
+    for (auto child : children)
+        child-&gt;render(program, local, frame);
+}</code></pre>
+      </div>
+
+      <h3>BVH Parser</h3>
+
+      <div class="code-block">
+        <span class="code-label">Scene.h — SceneGraph (file parser + playback)</span>
+        <pre><code class="language-cpp">// Top-level owner of the joint tree. Parses the BVH file,
+// counts total channels across all joints, then distributes
+// the flat per-frame float array down the tree.
+class SceneGraph : public Shape {
+    SceneGraphNode* head = nullptr;
+    int fps, nFrames, nChannels{};
+    std::vector&lt;float&gt; frameData{};  // flat array: nFrames × nChannels floats
+    int currentFrame{};
+
+public:
+    SceneGraph(std::string&amp; sourceFile) {
+        std::ifstream bvhFile(sourceFile);
+        std::string line{};
+        while (std::getline(bvhFile, line)) {
+            if (line.find("ROOT") != std::string::npos) {
+                // Kick off recursive hierarchy parse.
+                std::string name = line.substr(line.find("ROOT") + 4);
+                head = new SceneGraphNode(bvhFile, name);
+            }
+            else if (line.find("MOTION") != std::string::npos) {
+                // Parse Frames:, Frame Time:, then one row per frame.
+                while (std::getline(bvhFile, line)) {
+                    if      (line.find("Frames:")     != std::string::npos) nFrames = parseFrameCount(line);
+                    else if (line.find("Frame Time:") != std::string::npos) fps = (int)(1.f / parseFrameTime(line));
+                    else    parseFrameDataRow(line, frameData); // appends floats to flat array
+                }
+            }
+        }
+        // Total channel count drives the stride when indexing frameData.
+        nChannels = countChannels(head);
+        int offset{};
+        setPerFrameData(head, offset);
+    }
+
+    // Distributes frameData into each node's localOffsets/rotations vectors.
+    // Root joints have 6 channels (3 translation + 3 rotation);
+    // child joints typically have 3 (rotation only).
+    void setPerFrameData(SceneGraphNode* node, int&amp; offset) {
+        int ch = (int)node-&gt;channels.size();
+        if (ch == 6) {
+            for (int f = 0; f &lt; nFrames; ++f) {
+                node-&gt;setFrameOffsetData({frameData[offset + f*nChannels],
+                                          frameData[offset+1 + f*nChannels],
+                                          frameData[offset+2 + f*nChannels]});
+                node-&gt;setFrameRotationData({frameData[offset+3 + f*nChannels],
+                                            frameData[offset+4 + f*nChannels],
+                                            frameData[offset+5 + f*nChannels]});
+            }
+        } else if (ch == 3) {
+            for (int f = 0; f &lt; nFrames; ++f) {
+                node-&gt;setFrameRotationData({frameData[offset + f*nChannels],
+                                            frameData[offset+1 + f*nChannels],
+                                            frameData[offset+2 + f*nChannels]});
+                node-&gt;duplicateOffsetData(); // rest-pose offset repeated each frame
+            }
+        }
+        offset += ch;
+        for (auto child : node-&gt;children)
+            setPerFrameData(child, offset);
+    }
+
+    void render(ShaderProgram program) override {
+        head-&gt;render(program, glm::mat4(1.f), ++currentFrame);
+        if (currentFrame % nFrames == 0) currentFrame = 1;
+    }
+};</code></pre>
+      </div>
+
+      <h3>Scene Setup</h3>
+
+      <div class="code-block">
+        <span class="code-label">main.cpp — renderMotionCaptureScene</span>
+        <pre><code class="language-cpp">void renderMotionCaptureScene(GLFWwindow* window) {
+    // The entire skeleton is a single Shape from the renderer's
+    // perspective — SceneGraph::render drives the full tree traversal.
+    std::string bvhFile = "cowboy.bvh";
+    std::shared_ptr&lt;SceneGraph&gt; graph(new SceneGraph(bvhFile));
+    renderer.addMesh(std::dynamic_pointer_cast&lt;Shape&gt;(graph), &amp;program);
+    renderer.buildandrender(window, &amp;camera, &amp;theScene);
+}</code></pre>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script>
+    hljs.highlightAll();
+    const v = document.getElementById('bvh-video');
+    v.addEventListener('loadedmetadata', () => { v.playbackRate = 0.667; });
+    const v2 = document.getElementById('bvh-thief-video');
+    v2.addEventListener('loadedmetadata', () => { v2.playbackRate = 0.667; });
+  </script>
+  <script src="background.js"></script>
+  <script data-goatcounter="https://lawrenceberardelli.goatcounter.com/count"
+          async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
