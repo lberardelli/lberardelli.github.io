@@ -16,6 +16,22 @@
       gap: 0;
     }
 
+    @media (max-width: 768px) {
+      body { overflow: auto; }
+      .detail-layout {
+        grid-template-columns: 1fr;
+        height: auto;
+      }
+      .detail-left {
+        overflow-y: visible;
+        border-right: none;
+        border-bottom: 1px solid #2a2a2a;
+      }
+      .detail-right {
+        overflow-y: visible;
+      }
+    }
+
     .detail-left > * { position: relative; z-index: 1; }
 
     .detail-left {
